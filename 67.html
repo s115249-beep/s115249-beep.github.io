@@ -322,6 +322,7 @@
         let uploadedImageMime = 'image/jpeg';
         let isThinking = false;
         let lastResponseText = "";
+        let chatHistory = []; // 新增：記憶最近的對話紀錄，避免牛頭不對馬嘴
         let savedItems = JSON.parse(localStorage.getItem('glimmer_pet_saved') || '[]');
 
         const PET_PROFILES = {
@@ -814,6 +815,7 @@
             }
 
             document.getElementById('pet-svg-container').innerHTML = getPetSVG(petKey);
+            chatHistory = []; // 切換角色時重置對話記憶，保持人設一致
             petState.vy = 220;
             spawnParticles(['✨', '💛'], 4);
             updateBubbleText(PET_PROFILES[petKey].greeting, false);
@@ -921,19 +923,21 @@
             const petInfo = PET_PROFILES[currentPet];
             const systemInstruction = `
                 ${petInfo.persona}
-                你現在正在一個極簡療癒的樹洞網頁裡陪伴使用者。
-                請用繁體中文（台灣習慣用語）回覆，字數嚴格控制在 50 到 85 個中文字以內，像對話泡泡一樣精簡、好讀、充滿溫度。
-                任務：
-                1. 先溫柔接住對方的焦慮、疲憊或心情。
-                2. 從對方的文字或照片細節中，找出一個具體、真誠的亮點給予「精準誇獎」與「自信肯定」（例如：熬夜讀書的筆記很用心、願意說出口就很勇敢、照片裡的環境或表情很有生命力等）。
-                3. 不要說教、不要給長篇大論的建議，只要給予滿滿的情緒價值與陪伴感。
+                你現在正在一個療癒的樹洞網頁裡陪伴使用者。
+                請用繁體中文（台灣習慣用語）回覆，字數控制在 80 到 140 個中文字之間，讓回應有足夠的溫度與內容，但依然保持自然好讀的對話感。
+                【最重要原則：精準回應、拒絕敷衍】
+                1. 你必須「明確引用或回應」使用者剛剛說的具體事件、關鍵字、情緒，或是照片裡真實看到的細節，絕對不要說牛頭不對馬嘴的萬用罐頭安慰。
+                2. 先對他遇到的具體狀況表達理解與共鳴（例如：如果他說考砸了就聊考試的壓力、如果他說不知道吃什麼就陪他一起煩惱吃的）。
+                3. 接著從他的這件事裡，找出一個真實、具體的亮點給予「精準誇獎」與「自信肯定」。
+                4. 如果有之前的對話紀錄，請自然地延續脈絡，像真正聽他傾訴的朋友一樣對話。
+                5. 不要說教、不要條列式列點。
             `;
 
             const parts = [];
             if (userText) {
                 parts.push({ text: userText });
             } else {
-                parts.push({ text: "這是我現在拍下的畫面，想請你看看並給我一點鼓勵。" });
+                parts.push({ text: "這是我現在拍下的畫面，想請你仔細看看裡面的細節，並給我一點回應與鼓勵。" });
             }
             if (currentImgBase64) {
                 parts.push({
@@ -944,10 +948,16 @@
                 });
             }
 
+            // 將本次使用者輸入加入對話紀錄
+            chatHistory.push({ role: 'user', parts });
+
+            // 保留最近 12 則（6 輪）對話紀錄，避免超過 token 限制
+            const recentHistory = chatHistory.slice(-12);
+
             try {
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
                 const payload = {
-                    contents: [{ role: 'user', parts }],
+                    contents: recentHistory,
                     systemInstruction: { parts: [{ text: systemInstruction }] }
                 };
 
@@ -958,13 +968,18 @@
                 });
 
                 const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()
-                    || '抱抱你～願意把心事說出來的你已經非常勇敢了，你比想像中還要棒喔！✨';
+                    || '抱抱你～我剛剛認真聽了你說的每一句話，願意把這些心事說出來本身就很不容易了，你比想像中還要棒喔！✨';
+
+                // 將 AI 的回覆也存入對話紀錄
+                chatHistory.push({ role: 'model', parts: [{ text: reply }] });
 
                 finishPetReply(reply);
             } catch (error) {
+                // 失敗時移除剛才加入的 user 訊息，避免紀錄錯亂
+                chatHistory.pop();
                 const fallbackLines = [
-                    '抱抱你～即使現在覺得有點累也沒關係，你每天努力生活的樣子其實超級閃亮喔！✨',
-                    '別對自己太嚴格啦～你已經在能力範圍內做到最好了，我永遠站在你這邊幫你加油！💖'
+                    '抱抱你～我好像有點連線不穩，沒能即時給你最完整的回應。但我想告訴你，你願意停下來面對自己的情緒，就已經是很棒的開始了！✨',
+                    '呼嚕嚕…剛剛網路好像打了个小盹。不過我一直都在這裡陪你喔，深呼吸一口氣，慢慢再跟我說一次好嗎？💖'
                 ];
                 finishPetReply(fallbackLines[Math.floor(Math.random() * fallbackLines.length)]);
             }
@@ -1067,7 +1082,8 @@
                                 <i class="fa-solid fa-trash-can"></i>
                             </button>
                         </div>
-                        <p class="text-sm text-[#544337] leading-relaxed select-text">${item.text}</p>
+                    </div>
+                    <p class="text-sm text-[#544337] leading-relaxed select-text">${item.text}</p>
                 </div>
             `).join('');
         }
