@@ -1,5 +1,3 @@
-
-   
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -955,6 +953,16 @@
 
             // 保留最近 12 則（6 輪）對話紀錄，避免超過 token 限制
             const recentHistory = chatHistory.slice(-12);
+
+            // 如果沒有設定 API Key（例如複製到其他網頁或本機開啟），直接秒回本地智慧回覆，不卡頓也不報錯
+            if (!apiKey) {
+                setTimeout(() => {
+                    const localReply = generateSmartLocalReply(userText, !!currentImgBase64, currentPet);
+                    chatHistory.push({ role: 'model', parts: [{ text: localReply }] });
+                    finishPetReply(localReply);
+                }, 600);
+                return;
+            }
 
             try {
                 const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
